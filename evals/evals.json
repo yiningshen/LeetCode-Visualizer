@@ -1,0 +1,23 @@
+{
+  "skill_name": "leetcode-visualizer",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Here's my Python solution to Two Sum — can you visualize it step by step?\n\n```python\ndef twoSum(nums, target):\n    seen = {}\n    for i, num in enumerate(nums):\n        complement = target - num\n        if complement in seen:\n            return [seen[complement], i]\n        seen[num] = i\n    return []\n\nif __name__ == '__main__':\n    print(twoSum([2, 7, 11, 15], 9))\n```\n\nInput: nums=[2,7,11,15], target=9. I want to see both the specialized visualization and the variable state.",
+      "expected_output": "A self-contained solution-visualizer.html file that: (1) shows the code on the left with line highlighting, (2) has a variable state panel showing `seen`, `i`, `num`, `complement` at each step, (3) renders `seen` as a hashmap viz and the array as an array viz with pointer on i, (4) has working prev/next/play controls, (5) traces through all loop iterations individually.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "I'm trying to understand how inorder traversal of a binary tree works. Here's the LeetCode problem URL: https://leetcode.com/problems/binary-tree-inorder-traversal/\n\nI don't have a solution yet — can you generate one in Python and then visualize it? Use the example tree [1, null, 2, 3].",
+      "expected_output": "Skill generates a Python recursive or iterative inorder traversal solution, then produces solution-visualizer.html with: (1) tree visualization showing the binary tree structure updating each step, (2) variable state showing the stack/result list changing, (3) clear step-by-step trace that walks left→root→right.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "visualize this JavaScript sliding window solution for longest substring without repeating characters:\n\n```javascript\nvar lengthOfLongestSubstring = function(s) {\n    let map = new Map();\n    let left = 0;\n    let maxLen = 0;\n    for (let right = 0; right < s.length; right++) {\n        if (map.has(s[right])) {\n            left = Math.max(left, map.get(s[right]) + 1);\n        }\n        map.set(s[right], right);\n        maxLen = Math.max(maxLen, right - left + 1);\n    }\n    return maxLen;\n};\n\nlengthOfLongestSubstring(\"abcabcbb\");\n```\n\nshow me the sliding window moving across the string visually",
+      "expected_output": "HTML visualizer for JS code showing: (1) the string rendered as an array with left/right pointer indicators highlighted in different colors, (2) the Map rendered as a hashmap visualization, (3) maxLen and left as scalar badges, (4) step traces through all loop iterations for input 'abcabcbb'.",
+      "files": []
+    }
+  ]
+}

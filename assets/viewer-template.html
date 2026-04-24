@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>__PROBLEM_TITLE__ — Step Visualizer</title>
+<style>
+  /* ── Design tokens ────────────────────────────────────────────────── */
+  :root {
+    --bg:          #FAF7F2;
+    --surface:     #FFFFFF;
+    --border:      #C8C4BE;
+    --text:        #2C2A28;
+    --text-muted:  #6B6864;
+    --accent:      #D94F30;
+    --accent-light:#FDEEE9;
+    --success:     #4CAF50;
+    --info:        #2196F3;
+    --warn:        #FF5722;
+    --purple:      #9C27B0;
+    --shadow:      2px 2px 0px #D0CCC6;
+    --mono:        'JetBrains Mono', 'Fira Code', monospace;
+    --sans:        'DM Sans', system-ui, sans-serif;
+    --radius:      4px;
+    --ptr-colors:  #4CAF50, #2196F3, #FF5722, #9C27B0;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── Header ─────────────────────────────────────────────────────────── */
+  header {
+    background: var(--text);
+    color: #fff;
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  header h1 { font-size: 1rem; font-weight: 700; letter-spacing: -0.02em; }
+  header .meta { font-size: 0.75rem; opacity: 0.6; font-family: var(--mono); }
+
+  .mode-toggle { display: flex; gap: 6px; }
+  .mode-btn {
+    padding: 4px 10px;
+    border: 1px solid rgba(255,255,255,0.3);
+    background: transparent;
+    color: #fff;
+    border-radius: var(--radius);
+    font-size: 0.72rem;
+    cursor: pointer;
+    font-family: var(--sans);
+    transition: background 0.15s;
+  }
+  .mode-btn.active { background: var(--accent); border-color: var(--accent); }
+
+  /* ── Main layout ────────────────────────────────────────────────────── */
+  .workspace {
+    display: grid;
+    grid-template-columns: 420px 1fr;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── Code panel ─────────────────────────────────────────────────────── */
+  .code-panel {
+    border-right: 2px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #1E1E2E;
+  }
+  .code-panel-header {
+    padding: 8px 14px;
+    background: #13131F;
+    color: #CDD6F4;
+    font-size: 0.72rem;
+    font-family: var(--mono);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .lang-badge {
+    background: var(--accent);
+    color: #fff;
+    padding: 1px 7px;
+    border-radius: var(--radius);
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .code-scroll { overflow-y: auto; flex: 1; }
+  pre#code-display {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    line-height: 1.6;
+    color: #CDD6F4;
+    padding: 12px 0;
+    counter-reset: line;
+  }
+  .code-line {
+    display: flex;
+    padding: 0 14px;
+    transition: background 0.12s;
+    min-height: 1.6em;
+  }
+  .code-line.active {
+    background: rgba(217, 79, 48, 0.22);
+    border-left: 3px solid var(--accent);
+    padding-left: 11px;
+  }
+  .line-num {
+    color: #6C7086;
+    min-width: 32px;
+    text-align: right;
+    margin-right: 16px;
+    user-select: none;
+    font-size: 0.72rem;
+    padding-top: 1px;
+  }
+  .line-content { white-space: pre; }
+
+  /* ── Right panel ────────────────────────────────────────────────────── */
+  .right-panel {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panels-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Both mode: split horizontally */
+  .panels-container.mode-both { flex-direction: column; }
+  .panels-container.mode-both .state-panel { flex: 0 0 45%; }
+  .panels-container.mode-both .viz-panel   { flex: 1; }
+
+  /* State only */
+  .panels-container.mode-state .viz-panel   { display: none; }
+  .panels-container.mode-state .state-panel { flex: 1; }
+
+  /* Specialized only */
+  .panels-container.mode-specialized .state-panel { flex: 0 0 160px; }
+  .panels-container.mode-specialized .viz-panel   { flex: 1; }
+
+  /* ── Variable state panel ───────────────────────────────────────────── */
+  .state-panel {
+    border-bottom: 2px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel-header {
+    padding: 8px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .step-badge {
+    background: var(--accent);
+    color: #fff;
+    border-radius: var(--radius);
+    padding: 1px 8px;
+    font-size: 0.65rem;
+    font-weight: 700;
+    font-family: var(--mono);
+  }
+  .state-scroll { overflow-y: auto; flex: 1; padding: 12px 16px; }
+
+  .var-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+  .var-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 6px 10px;
+    box-shadow: var(--shadow);
+    min-width: 80px;
+    max-width: 100%;
+  }
+  .var-name {
+    font-size: 0.65rem;
+    color: var(--text-muted);
+    font-family: var(--mono);
+    margin-bottom: 2px;
+  }
+  .var-value {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    color: var(--text);
+    word-break: break-all;
+  }
+  .var-type-badge {
+    font-size: 0.55rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+  /* Scalars get a tighter inline style */
+  .var-card.scalar { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; }
+  .var-card.scalar .var-name::after { content: " ="; }
+
+  /* Changed variable highlight */
+  .var-card.changed {
+    border-color: var(--accent);
+    background: var(--accent-light);
+    animation: pulse 0.4s ease;
+  }
+  @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+
+  /* ── Visualization panel ────────────────────────────────────────────── */
+  .viz-panel {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .viz-scroll { overflow: auto; flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 20px; }
+
+  /* Array viz */
+  .array-viz { display: flex; flex-direction: column; gap: 4px; }
+  .array-name { font-size: 0.7rem; font-family: var(--mono); color: var(--text-muted); }
+  .array-cells { display: flex; gap: 2px; flex-wrap: wrap; }
+  .array-cell-wrapper { display: flex; flex-direction: column; align-items: center; }
+  .array-cell {
+    width: 38px; height: 38px;
+    border: 2px solid var(--border);
+    background: var(--surface);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    border-radius: var(--radius);
+    transition: border-color 0.15s, background 0.15s;
+    box-shadow: var(--shadow);
+  }
+  .array-cell.ptr-0 { border-color: #4CAF50; background: #E8F5E9; }
+  .array-cell.ptr-1 { border-color: #2196F3; background: #E3F2FD; }
+  .array-cell.ptr-2 { border-color: #FF5722; background: #FBE9E7; }
+  .array-cell.ptr-3 { border-color: #9C27B0; background: #F3E5F5; }
+  .array-index { font-size: 0.55rem; color: var(--text-muted); font-family: var(--mono); }
+  .ptr-label { font-size: 0.55rem; font-weight: 700; font-family: var(--mono); }
+  .ptr-label-0 { color: #4CAF50; }
+  .ptr-label-1 { color: #2196F3; }
+  .ptr-label-2 { color: #FF5722; }
+  .ptr-label-3 { color: #9C27B0; }
+
+  /* Tree viz */
+  .tree-viz svg { width: 100%; overflow: visible; }
+
+  /* Linked list viz */
+  .linked-list-viz { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .ll-node {
+    display: flex; align-items: center; gap: 4px;
+  }
+  .ll-box {
+    min-width: 38px; height: 34px; padding: 0 8px;
+    border: 2px solid var(--border);
+    background: var(--surface);
+    border-radius: var(--radius);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 0.8rem;
+    box-shadow: var(--shadow);
+  }
+  .ll-box.highlight { border-color: var(--accent); background: var(--accent-light); }
+  .ll-arrow { color: var(--text-muted); font-size: 1.1rem; }
+  .ll-null { color: var(--text-muted); font-size: 0.75rem; font-family: var(--mono); }
+
+  /* Stack viz */
+  .stack-viz { display: inline-flex; flex-direction: column-reverse; gap: 2px; }
+  .stack-item {
+    min-width: 60px; padding: 5px 12px;
+    border: 2px solid var(--border);
+    background: var(--surface);
+    border-radius: var(--radius);
+    font-family: var(--mono); font-size: 0.8rem;
+    text-align: center;
+    box-shadow: var(--shadow);
+  }
+  .stack-top { border-color: var(--accent); background: var(--accent-light); }
+  .stack-label { font-size: 0.6rem; color: var(--text-muted); text-align: center; margin-top: 2px; }
+
+  /* Hashmap viz */
+  .hashmap-viz table { border-collapse: collapse; font-family: var(--mono); font-size: 0.78rem; }
+  .hashmap-viz th { padding: 4px 14px; background: var(--text); color: #fff; text-align: left; font-size: 0.65rem; }
+  .hashmap-viz td { padding: 4px 14px; border-bottom: 1px solid var(--border); }
+  .hashmap-viz tr.new-entry td { background: var(--accent-light); }
+
+  /* Matrix viz */
+  .matrix-viz { display: inline-flex; flex-direction: column; gap: 2px; }
+  .matrix-row { display: flex; gap: 2px; }
+  .matrix-cell {
+    width: 34px; height: 30px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 0.72rem;
+  }
+  .matrix-cell.highlight { background: var(--accent-light); border-color: var(--accent); }
+
+  /* Graph viz */
+  .graph-viz svg { width: 100%; min-height: 200px; }
+
+  /* ── Controls ───────────────────────────────────────────────────────── */
+  .controls {
+    background: var(--surface);
+    border-top: 2px solid var(--border);
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .ctrl-btn {
+    padding: 6px 16px;
+    border: 2px solid var(--border);
+    background: var(--surface);
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-family: var(--sans);
+    font-size: 0.82rem;
+    font-weight: 600;
+    box-shadow: var(--shadow);
+    transition: background 0.1s, transform 0.1s;
+  }
+  .ctrl-btn:hover { background: var(--bg); }
+  .ctrl-btn:active { transform: translate(1px,1px); box-shadow: 1px 1px 0 #D0CCC6; }
+  .ctrl-btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .ctrl-btn.primary:hover { background: #c44528; }
+  #step-slider { flex: 1; min-width: 100px; accent-color: var(--accent); }
+  .step-info { font-family: var(--mono); font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
+  .event-badge {
+    padding: 3px 10px;
+    border-radius: var(--radius);
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    font-family: var(--mono);
+    background: var(--accent-light);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+  }
+  .event-badge.call   { background: #E3F2FD; color: #1565C0; border-color: #1565C0; }
+  .event-badge.return { background: #E8F5E9; color: #1B5E20; border-color: #1B5E20; }
+  .event-badge.error  { background: #FFEBEE; color: #B71C1C; border-color: #B71C1C; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>__PROBLEM_TITLE__</h1>
+    <div class="meta">Step-by-step execution visualizer</div>
+  </div>
+  <div class="mode-toggle">
+    <button class="mode-btn" data-mode="both" onclick="setMode('both')">Both</button>
+    <button class="mode-btn" data-mode="state" onclick="setMode('state')">State Only</button>
+    <button class="mode-btn" data-mode="specialized" onclick="setMode('specialized')">Visual Only</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <!-- ── Code panel ── -->
+  <div class="code-panel">
+    <div class="code-panel-header">
+      <span class="lang-badge">__LANGUAGE__</span>
+      <span>code</span>
+    </div>
+    <div class="code-scroll">
+      <pre id="code-display"></pre>
+    </div>
+  </div>
+
+  <!-- ── Right panel ── -->
+  <div class="right-panel">
+    <div class="panels-container mode-both" id="panels-container">
+
+      <!-- Variable state -->
+      <div class="state-panel">
+        <div class="panel-header">
+          <span>Variable State</span>
+          <span class="step-badge" id="step-badge">step 0</span>
+          <span class="event-badge" id="event-badge">line</span>
+        </div>
+        <div class="state-scroll">
+          <div class="var-grid" id="var-grid"></div>
+        </div>
+      </div>
+
+      <!-- Visual panel -->
+      <div class="viz-panel">
+        <div class="panel-header">Visualization</div>
+        <div class="viz-scroll" id="viz-scroll"></div>
+      </div>
+
+    </div>
+
+    <!-- Step controls -->
+    <div class="controls">
+      <button class="ctrl-btn" onclick="goToStep(0)" title="First">⏮</button>
+      <button class="ctrl-btn" onclick="prevStep()" title="Previous (←)">◀ Prev</button>
+      <button class="ctrl-btn primary" id="play-btn" onclick="togglePlay()">▶ Play</button>
+      <button class="ctrl-btn" onclick="nextStep()" title="Next (→)">Next ▶</button>
+      <button class="ctrl-btn" onclick="goToStep(TRACE.steps.length - 1)" title="Last">⏭</button>
+      <input type="range" id="step-slider" min="0" max="0" value="0" oninput="goToStep(+this.value)">
+      <span class="step-info" id="step-info">1 / 1</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+// DATA — filled in by the skill
+// ═══════════════════════════════════════════════════════════════════
+const TRACE    = __TRACE_DATA__;
+const DS_TYPES = __DS_TYPES__;
+const VIZ_MODE = "__VIZ_MODE__";
+
+// ═══════════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════════
+let currentStep = 0;
+let playing = false;
+let playInterval = null;
+let prevLocals = {};
+
+// Known pointer variable names → color index
+const PTR_NAMES = ['i','j','k','l','r','lo','hi','left','right','start','end','mid','slow','fast','ptr','p','q'];
+
+// ═══════════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════════
+function init() {
+  renderCodePanel();
+  setMode(VIZ_MODE);
+  const slider = document.getElementById('step-slider');
+  slider.max = TRACE.steps.length - 1;
+  goToStep(0);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight') nextStep();
+    if (e.key === 'ArrowLeft')  prevStep();
+    if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// CODE PANEL
+// ═══════════════════════════════════════════════════════════════════
+function renderCodePanel() {
+  const lines = TRACE.code.split('\n');
+  const pre = document.getElementById('code-display');
+  pre.innerHTML = lines.map((line, i) => {
+    const num = i + 1;
+    const escaped = line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return `<div class="code-line" id="cl-${num}"><span class="line-num">${num}</span><span class="line-content">${escaped || ' '}</span></div>`;
+  }).join('');
+}
+
+function highlightLine(lineNum) {
+  document.querySelectorAll('.code-line.active').forEach(el => el.classList.remove('active'));
+  const el = document.getElementById(`cl-${lineNum}`);
+  if (el) {
+    el.classList.add('active');
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// STEP NAVIGATION
+// ═══════════════════════════════════════════════════════════════════
+function goToStep(n) {
+  currentStep = Math.max(0, Math.min(n, TRACE.steps.length - 1));
+  const step = TRACE.steps[currentStep];
+  document.getElementById('step-slider').value = currentStep;
+  document.getElementById('step-info').textContent = `${currentStep + 1} / ${TRACE.steps.length}`;
+  document.getElementById('step-badge').textContent = `step ${currentStep + 1}`;
+  const badge = document.getElementById('event-badge');
+  badge.textContent = step.event || 'line';
+  badge.className = `event-badge ${step.event || 'line'}`;
+  highlightLine(step.line);
+  // Display the state AFTER the highlighted line executes (look-ahead by 1).
+  // This makes the visualization match intuition: "this line just ran, here's the result."
+  // On the last step we fall back to the current step's state.
+  const displayStep = TRACE.steps[Math.min(currentStep + 1, TRACE.steps.length - 1)];
+  // Only show variables that have appeared in the trace at or before currentStep+1,
+  // so vars defined later (prev1/prev2) don't bleed into earlier frames.
+  const knownVars = new Set();
+  for (let i = 0; i <= currentStep + 1 && i < TRACE.steps.length; i++) {
+    Object.keys(TRACE.steps[i].locals || {}).forEach(k => knownVars.add(k));
+  }
+  const filteredLocals = Object.fromEntries(
+    Object.entries(displayStep.locals || {}).filter(([k]) => knownVars.has(k))
+  );
+  const filteredStep = { ...displayStep, locals: filteredLocals };
+  renderStatePanel(filteredStep);
+  renderVizPanel(filteredStep);
+  prevLocals = filteredLocals;
+}
+
+function nextStep() { goToStep(currentStep >= TRACE.steps.length - 1 ? 0 : currentStep + 1); }
+function prevStep() { goToStep(currentStep - 1); }
+
+function togglePlay() {
+  playing = !playing;
+  document.getElementById('play-btn').textContent = playing ? '⏸ Pause' : '▶ Play';
+  if (playing) {
+    playInterval = setInterval(() => {
+      if (currentStep >= TRACE.steps.length - 1) { togglePlay(); return; }
+      nextStep();
+    }, 800);
+  } else {
+    clearInterval(playInterval);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// MODE TOGGLE
+// ═══════════════════════════════════════════════════════════════════
+function setMode(mode) {
+  const container = document.getElementById('panels-container');
+  container.className = `panels-container mode-${mode}`;
+  document.querySelectorAll('.mode-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === mode);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// STATE PANEL
+// ═══════════════════════════════════════════════════════════════════
+function renderStatePanel(step) {
+  const locals = step.locals || {};
+  const grid = document.getElementById('var-grid');
+  grid.innerHTML = '';
+
+  for (const [name, val] of Object.entries(locals)) {
+    const card = document.createElement('div');
+    const dsType = detectType(name, val);
+    const changed = JSON.stringify(prevLocals[name]) !== JSON.stringify(val);
+
+    if (isPrimitive(val)) {
+      card.className = `var-card scalar${changed ? ' changed' : ''}`;
+      card.innerHTML = `<span class="var-name">${esc(name)}</span><span class="var-value">${esc(JSON.stringify(val))}</span>`;
+    } else {
+      card.className = `var-card${changed ? ' changed' : ''}`;
+      card.innerHTML = `
+        <div class="var-type-badge">${dsType}</div>
+        <div class="var-name">${esc(name)}</div>
+        <div class="var-value">${summarizeValue(val, 60)}</div>`;
+    }
+    grid.appendChild(card);
+  }
+
+  // Show return value if present
+  if (step.return_value != null) {
+    const card = document.createElement('div');
+    card.className = 'var-card scalar changed';
+    card.innerHTML = `<span class="var-name">↩ return</span><span class="var-value">${esc(JSON.stringify(step.return_value))}</span>`;
+    grid.appendChild(card);
+  }
+  // Show exception if present
+  if (step.exception) {
+    const card = document.createElement('div');
+    card.className = 'var-card changed';
+    card.style.borderColor = '#B71C1C';
+    card.style.background = '#FFEBEE';
+    card.innerHTML = `<div class="var-type-badge" style="color:#B71C1C">exception</div><div class="var-value" style="color:#B71C1C;font-size:0.7rem">${esc(step.exception)}</div>`;
+    grid.appendChild(card);
+  }
+}
+
+function isPrimitive(v) {
+  return v === null || typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string';
+}
+
+function summarizeValue(v, maxLen) {
+  if (v === null || v === undefined) return 'null';
+  const s = JSON.stringify(v);
+  return esc(s.length > maxLen ? s.slice(0, maxLen) + '…' : s);
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// VIZ PANEL
+// ═══════════════════════════════════════════════════════════════════
+function renderVizPanel(step) {
+  const locals = step.locals || {};
+  const container = document.getElementById('viz-scroll');
+  container.innerHTML = '';
+
+  // Build pointer map: var name → ptr color index (for array highlighting)
+  const ptrMap = {}; // ptrColorIdx → { name, index }
+  let ptrIdx = 0;
+  for (const [name, val] of Object.entries(locals)) {
+    if (PTR_NAMES.includes(name) && typeof val === 'number' && Number.isInteger(val) && val >= 0) {
+      ptrMap[name] = ptrIdx++ % 4;
+    }
+  }
+
+  for (const [name, val] of Object.entries(locals)) {
+    if (isPrimitive(val)) continue;
+    const dsType = detectType(name, val);
+    let el = null;
+
+    if (dsType === 'array')       el = renderArray(name, val, ptrMap, locals);
+    else if (dsType === 'matrix') el = renderMatrix(name, val);
+    else if (dsType === 'tree')   el = renderTree(name, val);
+    else if (dsType === 'linked_list') el = renderLinkedList(name, val);
+    else if (dsType === 'stack')  el = renderStack(name, val);
+    else if (dsType === 'queue')  el = renderQueue(name, val);
+    else if (dsType === 'hashmap') el = renderHashmap(name, val);
+    else if (dsType === 'graph')  el = renderGraph(name, val);
+
+    if (el) {
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = `<div style="font-size:0.68rem;font-family:var(--mono);color:var(--text-muted);margin-bottom:6px">${esc(name)}</div>`;
+      wrapper.appendChild(el);
+      container.appendChild(wrapper);
+    }
+  }
+}
+
+// ─── Type detection ───────────────────────────────────────────────
+function detectType(name, val) {
+  if (val === null || isPrimitive(val)) return 'scalar';
+  if (!val.__type) return 'scalar';
+  const t = val.__type;
+  const n = name.toLowerCase();
+
+  if (t === 'TreeNode') return 'tree';
+  if (t === 'ListNode') return 'linked_list';
+  if ((n === 'stack' || n === 'stk' || n.includes('stack')) && t === 'list') return 'stack';
+  if ((n === 'queue' || n === 'q' || n === 'deque') && t === 'list') return 'queue';
+  if (t === 'list' && val.values && val.values.length > 0 && val.values[0] && val.values[0].__type === 'list') return 'matrix';
+  if (t === 'list') return 'array';
+  if (t === 'dict') {
+    // Graph heuristic: values are lists of ints
+    if (val.entries && val.entries.some(e => e.value && e.value.__type === 'list')) return 'graph';
+    return 'hashmap';
+  }
+  if (t === 'set') return 'set_viz';
+  if (t === 'tuple') return 'array';
+  return 'scalar';
+}
+
+// ─── Array renderer ───────────────────────────────────────────────
+function renderArray(name, val, ptrMap, allLocals) {
+  const div = document.createElement('div');
+  div.className = 'array-viz';
+
+  const values = val.values || [];
+
+  // Build index-to-pointer-name map
+  const indexToPtr = {}; // index → [ptrColorIdx]
+  for (const [pname, pcolorIdx] of Object.entries(ptrMap)) {
+    const pval = allLocals[pname];
+    if (typeof pval === 'number' && pval >= 0 && pval < values.length) {
+      if (!indexToPtr[pval]) indexToPtr[pval] = [];
+      indexToPtr[pval].push({ name: pname, idx: pcolorIdx });
+    }
+  }
+
+  const cellsDiv = document.createElement('div');
+  cellsDiv.className = 'array-cells';
+
+  values.slice(0, 60).forEach((v, i) => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'array-cell-wrapper';
+
+    const ptrs = indexToPtr[i] || [];
+    const ptrClass = ptrs.length ? `ptr-${ptrs[0].idx}` : '';
+
+    // Pointer labels above
+    const labelDiv = document.createElement('div');
+    labelDiv.className = `ptr-label ptr-label-${ptrs.length ? ptrs[0].idx : ''}`;
+    labelDiv.textContent = ptrs.map(p => p.name).join('/');
+    wrapper.appendChild(labelDiv);
+
+    const cell = document.createElement('div');
+    cell.className = `array-cell ${ptrClass}`;
+    cell.textContent = isPrimitive(v) ? String(v) : JSON.stringify(v).slice(0, 6);
+    wrapper.appendChild(cell);
+
+    const idx = document.createElement('div');
+    idx.className = 'array-index';
+    idx.textContent = i;
+    wrapper.appendChild(idx);
+
+    cellsDiv.appendChild(wrapper);
+  });
+
+  if (values.length > 60) {
+    const more = document.createElement('div');
+    more.style.cssText = 'font-size:0.65rem;color:var(--text-muted);align-self:flex-end;margin-left:4px;padding-bottom:8px';
+    more.textContent = `+${values.length - 60} more`;
+    cellsDiv.appendChild(more);
+  }
+
+  div.appendChild(cellsDiv);
+  return div;
+}
+
+// ─── Tree renderer ─────────────────────────────────────────────────
+function renderTree(name, val) {
+  const div = document.createElement('div');
+  div.className = 'tree-viz';
+
+  // Compute layout
+  const nodes = [];
+  const edges = [];
+  const NODE_W = 40, NODE_H = 40, H_GAP = 12, V_GAP = 50;
+
+  function layout(node, depth, offset) {
+    if (!node || depth > 5) return { width: 0 };
+    const left  = layout(node.left,  depth + 1, offset);
+    const right = layout(node.right, depth + 1, offset + left.width + NODE_W + H_GAP);
+    const x = offset + left.width + (node.left ? H_GAP : 0);
+    const y = depth * V_GAP;
+    const id = nodes.length;
+    nodes.push({ id, x, y, val: node.val });
+    if (node.left  && !node.left.__cycle)  { const lid = nodes.length; layout(node.left,  depth+1, offset); edges.push([id, lid]); }
+    if (node.right && !node.right.__cycle) { const rid = nodes.length; layout(node.right, depth+1, offset + left.width + NODE_W + H_GAP + (node.left ? 0 : 0)); edges.push([id, rid]); }
+    return { width: left.width + (node.left ? H_GAP : 0) + NODE_W + (node.right ? H_GAP + right.width : 0) };
+  }
+
+  // Simpler BFS layout
+  const bfsNodes = [];
+  const bfsEdges = [];
+  function bfs(root) {
+    if (!root) return;
+    const queue = [{ node: root, id: 0, depth: 0, pos: 0 }];
+    const levelCount = {};
+    let uid = 0;
+    while (queue.length) {
+      const { node, id, depth, pos } = queue.shift();
+      if (!levelCount[depth]) levelCount[depth] = 0;
+      const x = pos;
+      const y = depth * 60;
+      bfsNodes.push({ id, x, y, val: node.val });
+      if (node.left && !node.left.__cycle) {
+        const lid = ++uid;
+        queue.push({ node: node.left, id: lid, depth: depth+1, pos: pos - 80 / (depth+1) });
+        bfsEdges.push([id, lid]);
+      }
+      if (node.right && !node.right.__cycle) {
+        const rid = ++uid;
+        queue.push({ node: node.right, id: rid, depth: depth+1, pos: pos + 80 / (depth+1) });
+        bfsEdges.push([id, rid]);
+      }
+    }
+  }
+  bfs(val);
+
+  if (!bfsNodes.length) { div.textContent = 'null'; return div; }
+
+  // Normalize positions
+  const minX = Math.min(...bfsNodes.map(n => n.x));
+  const maxX = Math.max(...bfsNodes.map(n => n.x));
+  const maxY = Math.max(...bfsNodes.map(n => n.y));
+  const W = Math.max(maxX - minX + 60, 200);
+  const H = maxY + 60;
+  const R = 18;
+
+  let svg = `<svg viewBox="${minX - 30} -30 ${W + 60} ${H + 60}" height="${Math.min(H + 60, 280)}">`;
+  // Edges
+  bfsEdges.forEach(([a, b]) => {
+    const na = bfsNodes.find(n => n.id === a);
+    const nb = bfsNodes.find(n => n.id === b);
+    if (na && nb) svg += `<line x1="${na.x}" y1="${na.y}" x2="${nb.x}" y2="${nb.y}" stroke="#C8C4BE" stroke-width="2"/>`;
+  });
+  // Nodes
+  bfsNodes.forEach(n => {
+    svg += `<circle cx="${n.x}" cy="${n.y}" r="${R}" fill="white" stroke="#D94F30" stroke-width="2"/>`;
+    svg += `<text x="${n.x}" y="${n.y + 5}" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="11" fill="#2C2A28">${esc(String(n.val))}</text>`;
+  });
+  svg += '</svg>';
+  div.innerHTML = svg;
+  return div;
+}
+
+// ─── Linked list renderer ──────────────────────────────────────────
+function renderLinkedList(name, val) {
+  const div = document.createElement('div');
+  div.className = 'linked-list-viz';
+  const values = val.values || [];
+  values.slice(0, 20).forEach((v, i) => {
+    const node = document.createElement('div');
+    node.className = 'll-node';
+    const box = document.createElement('div');
+    box.className = 'll-box';
+    box.textContent = isPrimitive(v) ? String(v) : JSON.stringify(v).slice(0,8);
+    node.appendChild(box);
+    if (i < values.length - 1) {
+      const arr = document.createElement('div');
+      arr.className = 'll-arrow';
+      arr.textContent = '→';
+      node.appendChild(arr);
+    }
+    div.appendChild(node);
+  });
+  if (values.length === 0 || values[values.length - 1] !== null) {
+    const nullEl = document.createElement('span');
+    nullEl.className = 'll-null';
+    nullEl.textContent = ' → ∅';
+    div.appendChild(nullEl);
+  }
+  return div;
+}
+
+// ─── Stack renderer ────────────────────────────────────────────────
+function renderStack(name, val) {
+  const div = document.createElement('div');
+  const inner = document.createElement('div');
+  inner.className = 'stack-viz';
+  const values = (val.values || []).slice(-10);
+  values.forEach((v, i) => {
+    const item = document.createElement('div');
+    item.className = `stack-item${i === values.length - 1 ? ' stack-top' : ''}`;
+    item.textContent = isPrimitive(v) ? String(v) : JSON.stringify(v).slice(0,16);
+    inner.appendChild(item);
+  });
+  const lbl = document.createElement('div');
+  lbl.className = 'stack-label';
+  lbl.textContent = values.length ? '▲ top' : '(empty)';
+  div.appendChild(inner);
+  div.appendChild(lbl);
+  return div;
+}
+
+// ─── Queue renderer ────────────────────────────────────────────────
+function renderQueue(name, val) {
+  const div = document.createElement('div');
+  div.style.display = 'flex';
+  div.style.alignItems = 'center';
+  div.style.gap = '2px';
+  const lbl = document.createElement('span');
+  lbl.style.cssText = 'font-size:0.65rem;color:var(--text-muted);font-family:var(--mono);margin-right:4px';
+  lbl.textContent = '←';
+  div.appendChild(lbl);
+  const values = (val.values || []).slice(0, 20);
+  values.forEach(v => {
+    const cell = document.createElement('div');
+    cell.style.cssText = 'min-width:38px;height:34px;padding:0 8px;border:2px solid var(--border);background:var(--surface);border-radius:4px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:0.78rem;';
+    cell.textContent = isPrimitive(v) ? String(v) : JSON.stringify(v).slice(0,8);
+    div.appendChild(cell);
+  });
+  const rbl = document.createElement('span');
+  rbl.style.cssText = 'font-size:0.65rem;color:var(--text-muted);font-family:var(--mono);margin-left:4px';
+  rbl.textContent = '→';
+  div.appendChild(rbl);
+  return div;
+}
+
+// ─── Hashmap renderer ──────────────────────────────────────────────
+function renderHashmap(name, val) {
+  const div = document.createElement('div');
+  div.className = 'hashmap-viz';
+  const entries = val.entries || [];
+  if (!entries.length) { div.textContent = '(empty)'; return div; }
+  let html = '<table><thead><tr><th>key</th><th>value</th></tr></thead><tbody>';
+  entries.slice(0, 20).forEach(e => {
+    html += `<tr><td>${esc(JSON.stringify(e.key))}</td><td>${esc(JSON.stringify(e.value))}</td></tr>`;
+  });
+  html += '</tbody></table>';
+  div.innerHTML = html;
+  return div;
+}
+
+// ─── Matrix renderer ───────────────────────────────────────────────
+function renderMatrix(name, val) {
+  const div = document.createElement('div');
+  div.className = 'matrix-viz';
+  const rows = (val.values || []).slice(0, 10);
+  rows.forEach(row => {
+    const rowDiv = document.createElement('div');
+    rowDiv.className = 'matrix-row';
+    const cells = (row && row.values) ? row.values.slice(0, 10) : [];
+    cells.forEach(c => {
+      const cell = document.createElement('div');
+      cell.className = 'matrix-cell';
+      cell.textContent = isPrimitive(c) ? String(c) : '…';
+      rowDiv.appendChild(cell);
+    });
+    div.appendChild(rowDiv);
+  });
+  return div;
+}
+
+// ─── Graph renderer ────────────────────────────────────────────────
+function renderGraph(name, val) {
+  const div = document.createElement('div');
+  div.className = 'graph-viz';
+  const entries = val.entries || [];
+  const nodeIds = entries.map(e => String(e.key));
+  const R = 20;
+  const CX = 150, CY = 150, RADIUS = 100;
+
+  // Circle layout
+  const positions = {};
+  nodeIds.slice(0, 12).forEach((id, i) => {
+    const angle = (2 * Math.PI * i) / nodeIds.length - Math.PI / 2;
+    positions[id] = { x: CX + RADIUS * Math.cos(angle), y: CY + RADIUS * Math.sin(angle) };
+  });
+
+  let svg = `<svg viewBox="0 0 300 300" height="200">`;
+  // Edges
+  entries.slice(0, 12).forEach(e => {
+    const src = String(e.key);
+    const neighbors = e.value && e.value.values ? e.value.values : [];
+    neighbors.slice(0, 12).forEach(nb => {
+      const dst = String(isPrimitive(nb) ? nb : nb.value || '?');
+      if (positions[src] && positions[dst]) {
+        const { x: x1, y: y1 } = positions[src];
+        const { x: x2, y: y2 } = positions[dst];
+        svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#C8C4BE" stroke-width="1.5" marker-end="url(#arrow)"/>`;
+      }
+    });
+  });
+  // Arrow marker
+  svg += `<defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#C8C4BE"/></marker></defs>`;
+  // Nodes
+  Object.entries(positions).forEach(([id, pos]) => {
+    svg += `<circle cx="${pos.x}" cy="${pos.y}" r="${R}" fill="white" stroke="#D94F30" stroke-width="2"/>`;
+    svg += `<text x="${pos.x}" y="${pos.y + 5}" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10" fill="#2C2A28">${esc(id)}</text>`;
+  });
+  svg += '</svg>';
+  div.innerHTML = svg;
+  return div;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+init();
+</script>
+</body>
+</html>
